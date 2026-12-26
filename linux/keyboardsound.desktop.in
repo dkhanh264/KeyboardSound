@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=KeyboardSound
+Comment=Low-latency mechanical keyboard & mouse sound daemon
+Exec=@BINDIR@/keyboardsound daemon
+Icon=input-keyboard-symbolic
+Terminal=false
+Categories=Utility;Audio;
+X-GNOME-Autostart-enabled=true

@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libpulse-dev libsystemd-dev
+
+      - name: Build full Linux binary (with tray)
+        run: make -C linux clean && make -C linux
+
+      - name: Test staging install and offline self-test
+        run: |
+          rm -rf /tmp/ks-stage
+          make -C linux install PREFIX=/usr DESTDIR=/tmp/ks-stage
+          test -x /tmp/ks-stage/usr/bin/keyboardsound
+          test -f /tmp/ks-stage/usr/share/keyboardsound/sounds/profiles/rainy-75/v0-down.wav
+          test -f /tmp/ks-stage/usr/share/keyboardsound/sounds/mouse/default/mouse_left.wav
+          test -f /tmp/ks-stage/usr/share/keyboardsound/icons/keyboardsound-on.svg
+          test -f /tmp/ks-stage/usr/lib/systemd/user/keyboardsound.service
+          test -f /tmp/ks-stage/usr/share/applications/keyboardsound.desktop
+          grep -q '^ExecStart=/usr/bin/keyboardsound daemon$' /tmp/ks-stage/usr/lib/systemd/user/keyboardsound.service
+          /tmp/ks-stage/usr/bin/keyboardsound --help >/dev/null
+          /tmp/ks-stage/usr/bin/keyboardsound \
+            --profiles-dir /tmp/ks-stage/usr/share/keyboardsound/sounds/profiles \
+            --mouse-dir /tmp/ks-stage/usr/share/keyboardsound/sounds/mouse \
+            self-test --offline | grep -q 'SELF_TEST_PASSED'
+          make -C linux uninstall PREFIX=/usr DESTDIR=/tmp/ks-stage
+
+      - name: Build headless Linux binary (no libsystemd) and test
+        run: |
+          make -C linux clean
+          make -C linux ENABLE_TRAY=0
+          ! readelf -d ./linux/keyboardsound | grep NEEDED | grep -q libsystemd
+          ! nm -u ./linux/keyboardsound | grep -q sd_bus
+          ./linux/keyboardsound self-test --offline | grep -q 'SELF_TEST_PASSED'
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Windows binary via build.bat
+        shell: cmd
+        run: build.bat
+
+      - name: Run Windows CLI smoke tests and offline self-test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $help = .\KeyboardSound.exe --help | Out-String
+          if ($LASTEXITCODE -ne 0 -or $help -notmatch "KeyboardSound") {
+            throw "Help check failed (exit $LASTEXITCODE)"
+          }
+          $profiles = .\KeyboardSound.exe profile list | Out-String
+          if ($LASTEXITCODE -ne 0 -or $profiles -notmatch "rainy-75") {
+            throw "Profile list failed (exit $LASTEXITCODE)"
+          }
+          $mouse = .\KeyboardSound.exe mouse list | Out-String
+          if ($LASTEXITCODE -ne 0 -or $mouse -notmatch "default") {
+            throw "Mouse list failed (exit $LASTEXITCODE)"
+          }
+          $test = .\KeyboardSound.exe --self-test --offline | Out-String
+          Write-Host $test
+          if ($LASTEXITCODE -ne 0 -or $test -notmatch "SELF_TEST_PASSED") {
+            throw "Offline self-test failed (exit $LASTEXITCODE)"
+          }

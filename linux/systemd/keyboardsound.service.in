@@ -1,0 +1,13 @@
+[Unit]
+Description=KeyboardSound - Low-latency mechanical keyboard & mouse sound daemon
+After=graphical-session.target pipewire.service pipewire-pulse.service pulseaudio.service
+Wants=pipewire.service pipewire-pulse.service
+
+[Service]
+Type=simple
+ExecStart=@BINDIR@/keyboardsound daemon
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
